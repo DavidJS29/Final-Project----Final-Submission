@@ -1,0 +1,303 @@
+---
+title: "Data_Analysis_&_Dashboard"
+author: "Samuel Abothu, David Sanidad, Edward Lucero"
+format: 
+  dashboard:
+    embed-resources: true
+    theme: zephyr
+    scrolling: true
+execute:
+  echo: true
+---
+
+# Overview
+
+## Intro Row
+
+### Column {width="65%"}
+
+::: {.card title="Project Overview"}
+Self driving cars are often presented as the future of transportation; a world where driving has become a formula, rid of human error. Despite this, most people are still skeptical of this technology, with only 13% of U.S. drivers saying they would trust it, according to a [2025 AAA survey](https://southjersey.aaa.com/news/aaa-fear-self-driving-vehicles-persists). People who use self-driving cars are putting their lives in the hands of machines. However, is this worry justified? Our project will explore the crash rates of cars with driver-assistance technology in Washington. To explore this, we ask the following three questions:
+
+-   **Which manufacturer has the highest rate of crashes among the different makes in Washington?**
+-   **Is there a difference in the rate of crashes between vehicles with driver-assistance technology and all motor vehicles in Washington?**
+-   **What percentage of driver-assistance crashes are caused by manual errors and cannot be attributed to the driver-assistance technology?**
+
+News coverage of autonomous vehicle crashes can be seen as “proof” that they are dangerous, however, the only way to get an accurate answer is by looking at the data. Our goal is not to prove that self-driving cars are perfect, but to investigate whether they deserve the level of distrust they currently receive and what the data can tell us about the future of road safety.
+
+**Objectives**
+
+Our project will investigate the relationship between reported crashes involving driver-assistance technology in Washington State and the number of registered electric vehicles for each manufacturer. We are specifically looking at how crash counts compare to the number of registered EVs, rather than relying on raw crash numbers alone. By joining the NHTSA incident reports with Washington State’s electric vehicle registration data, we aim to identify manufacturers with higher or lower reported crash rates relative to their registered vehicle populations. Additionally, we hope to identify patterns in crashes between different manufacturers by getting a proportion between registered vehicles and crashes per company.
+
+**Limitations**
+
+Our data has a few biases that limit how confidently we can interpret our results. First, variables such as Engagement.Status do not show how much impact driver-assist had on the crashes. As a result, people might blame the software and the maker, which would be unfair because Level 2 driver-assist is not fully self-driving and the driver should still be watching the road. Another bias is that Tesla has the most crashes, which makes it appear to have the most dangerous cars. However, Tesla also has the most EVs, and its crash rate per 10,000 EVs is far lower than GMC's and close to Mercedes-Benz's. A third bias comes from our small sample size. There are only 78 crash reports in the state, mostly in King County, so our results may reflect that area more than all of Washington. Finally, the data set is updated monthly, so recent crashes may not be included yet, which means our crash counts could be lower than the real numbers.
+:::
+
+### Column {width="35%"}
+
+::: {.card title="Image"}
+![2027 Infiniti QX60 Intelligent Cruise Control, a driver-assistance feature](https://www.infiniti.ca/content/dam/Infiniti/Canada/vehicles/QX60/2027/features/driver-assistance/PFA/2027-infiniti-qx60-intelligent-cruise-control-video.jpg)
+
+Image: Infiniti Canada, via [infiniti.ca](https://www.infiniti.ca)
+:::
+
+## Data Row
+
+```{r}
+#| title: Loading the Data
+#| message: false
+library(dplyr)
+library(ggplot2)
+library(stringr)
+library(plotly)
+dataset_1 <- read.csv("https://static.nhtsa.gov/odi/ffdd/sgo-2021-01/SGO-2021-01_Incident_Reports_ADAS.csv")
+dataset_2 <- read.csv("Electric_Vehicle_Population_Data_20261103.csv")
+WSDOT_df <- read.csv("Total_Crashes_2026_Wa.csv")
+registration_summary <- read.csv("wa_registrations_by_make.csv")
+```
+
+::: {.card title="Data Context"}
+**NHTSA Standing General Order Crash Reports (Level 2 ADAS)**
+
+The [National Highway Traffic Safety Administration (NHTSA)](https://www.nhtsa.gov/laws-regulations/standing-general-order-crash-reporting) created this dataset through its Standing General Order, which requires identified manufacturers and operators to report certain crashes involving vehicles equipped with SAE Level 2 advanced driver assistance systems (ADAS). Each row is a crash report submitted by a manufacturer, and it includes information such as the vehicle's make, model, incident location, ADAS engagement status, and injury severity. The dataset contains `r format(nrow(dataset_1), big.mark = ",")` reports from across the United States, with incidents from `r dataset_1 |> pull(Incident.Date) |> str_extract("[0-9]{4}") |> min(na.rm = TRUE)` to `r dataset_1 |> pull(Incident.Date) |> str_extract("[0-9]{4}") |> max(na.rm = TRUE)`, and we filtered it to the `r dataset_1 |> filter(State == "WA") |> nrow()` reports from Washington. A benefit of this sample is that it comes from a federal reporting requirement, but a shortcoming is that it only includes crashes that manufacturers report, many Washington reports list injury severity as "Unknown," and Tesla makes up the overwhelming majority of Washington reports, so our results are heavily influenced by one manufacturer.
+
+**Washington Electric Vehicle Population Data**
+
+The [Washington State Department of Licensing](https://data.wa.gov/Transportation/Electric-Vehicle-Population-Data/f6w7-q2d2/about_data) created this dataset, which lists the Battery Electric Vehicles (BEVs) and Plug-in Hybrid Electric Vehicles (PHEVs) currently registered in Washington State. Each row represents one registered electric vehicle and includes its manufacturer (Make), model, model year, vehicle type, and registration location. Our copy, downloaded in November 2026, contains `r format(nrow(dataset_2), big.mark = ",")` vehicles. A benefit of this sample is that it covers the EVs registered in the state, which lets us compare crash counts to how many vehicles each manufacturer has on the road. A shortcoming is that not every EV has driver-assistance technology, and some driver-assistance crashes involve gas-powered vehicles that are not in this dataset, such as the GMC and Chevrolet crashes.
+
+**WSDOT Crash Data**
+
+The [Washington State Department of Transportation (WSDOT)](https://remoteapps.wsdot.wa.gov/HighwaySafety/Collision/Data/Portal/Public/) publishes this data through its Crash Data Portal, which summarizes police-reported crashes on all public roads in Washington, including highways, county roads, and city streets. A crash is reportable when a motor vehicle is involved and someone is injured or there is at least \$1,000 in damage. Our file is a summary report of all crashes in Washington in 2025, grouped by the most severe injury in each crash, and it reports `r WSDOT_df |> filter(Most.Severe.Injury.per.Crash == "Total Crashes") |> pull(Crashes) |> format(big.mark = ",", scientific = FALSE)` total crashes. A benefit of this data is that it counts every reported crash on public roads, which gives us a baseline to compare driver-assistance crashes against. A shortcoming is that it is only a summary, so it does not tell us which vehicles had driver-assistance technology, and crashes that were never reported to police are not included.
+
+**Washington Vehicle Registration Transactions**
+
+The [Washington State Department of Licensing](https://data.wa.gov/d/brw6-jymh) publishes this dataset, which records vehicle registration transactions in Washington, such as original registrations, renewals, and registrations when a vehicle is sold. We kept only Washington addresses from January through December 2025 and added up the registrations for each make, which gave us `r registration_summary |> pull(registrations) |> sum() |> format(big.mark = ",", scientific = FALSE)` total registrations. A benefit of this data is that it includes vehicles of every make, not just EVs, so it gives us a count of all motor vehicles to compare against. A shortcoming is that it counts transactions rather than unique vehicles, so a car that was sold and re-registered in the same year may be counted twice, while a car whose tabs lapsed may be left out, which makes our total an estimate.
+:::
+
+# Question 1
+
+## Row
+
+::: {.card title="Question 1" fill="false"}
+**Which manufacturer has the highest rate of crashes among the different makes in Washington?**
+:::
+
+## Row
+
+::: {.card title="Counting and Joining Crashes and EVs by Make" fill="false"}
+We filtered the NHTSA data to Washington because it includes crashes from every state, and our project focuses on Washington driver-assist crashes. We then counted the crashes and registered EVs for each manufacturer and joined the two tables on the Make column, because both datasets use the exact same naming for their makes. This let us combine crash counts and EV registrations for each brand.
+
+```{r}
+wa_crashes_per_make <- dataset_1 |> filter(State == "WA") |> group_by(Make) |> summarize(crashes = n())
+wa_crashes_per_make
+
+evs_per_make_in_wa <- dataset_2 |> group_by(Make) |> summarize(evs = n())
+evs_per_make_in_wa
+
+evCrashes_wa <- left_join(wa_crashes_per_make, evs_per_make_in_wa, join_by(Make))
+glimpse(evCrashes_wa)
+```
+:::
+
+## Row
+
+::: {.card title="Calculating Crash Rates per 10,000 EVs" fill="false"}
+Each brand has a different number of EVs on the road, so comparing raw crash counts is not fair. A rate solves this by comparing crashes to how many EVs each brand has, and we chose to measure it per 10,000 EVs.
+
+```{r}
+evCrashes_wa <- evCrashes_wa |> mutate(rate_of_crashes = crashes / evs * 10000)
+evCrashes_wa <- evCrashes_wa |> mutate(rate_of_crashes = round(rate_of_crashes, 2))
+evCrashes_wa
+```
+:::
+
+## Row
+
+::: {.card title="Flagging High Crash Rates" fill="false"}
+This column marks whether each brand's crash rate is higher than the average rate across all five makes, which is about 8.99 crashes per 10,000 EVs. Anything above the average is a high crash rate (TRUE), and anything below it is a low crash rate (FALSE). We calculate the average with mean() instead of typing it in, so the cutoff stays correct when NHTSA adds new reports. This conditional transformation helps answer our question because it splits the makes into two groups that we can color in our graph. Without it, readers would have to compare each bar to the average on their own. GMC pulls the average up because it has only 622 EVs and 2 recorded crashes.
+
+```{r}
+evCrashes_wa <- evCrashes_wa |> mutate(high_rate_of_crashes = rate_of_crashes > mean(rate_of_crashes))
+evCrashes_wa
+```
+:::
+
+## Row
+
+::: {.card title="Crash Rates by Make in Washington" fill="false"}
+Our group made this graph to show which brand stands out in crash rates and to compare brands with close rates, such as Tesla and Mercedes-Benz. At first glance, Tesla looks the most dangerous because it has 72 of the 78 crashes, but once we account for how many EVs each brand has, Tesla's rate (5.89 per 10,000 EVs) is far below GMC's and almost the same as Mercedes-Benz's (5.75). GMC has the highest rate at 32.2 crashes per 10,000 EVs, which answers our question, but that rate comes from only 2 crashes among 622 EVs, so it should be read with caution.
+
+```{r}
+ggplot(data = evCrashes_wa) + geom_col(mapping = aes(x = Make, y = rate_of_crashes, fill = high_rate_of_crashes)) + labs(title = "Rates of crashes among Makes in Washington State", x = "Makes", y = "Rate of Crashes per 10,000 EVs", fill = "High Crash Rate")
+```
+:::
+
+# Question 2
+
+## Row
+
+::: {.card title="Question 2" fill="false"}
+**Is there a difference in the rate of crashes between vehicles with driver-assistance technology and all motor vehicles in Washington?**
+:::
+
+## Row
+
+::: {.card title="Crash Rate for All Washington Vehicles (2025)" fill="false"}
+To compare driver-assistance crashes with all crashes, we first needed a crash rate for every vehicle in Washington. We added up the 2025 registrations for every make to get the number of vehicles, took the total number of 2025 crashes from WSDOT, and divided crashes by registrations. We measured it per 10,000 vehicles, the same scale we used in Question 1, so the two rates can be compared.
+
+```{r}
+registered_wa_cars <- registration_summary |> pull(registrations) |> sum()
+registered_wa_cars
+
+crashes_in_wa <- WSDOT_df |> filter(Most.Severe.Injury.per.Crash == "Total Crashes") |> pull(Crashes)
+crashes_in_wa
+
+all_crash_rate <- crashes_in_wa / registered_wa_cars * 10000
+round(all_crash_rate, 2)
+```
+:::
+
+## Row
+
+::: {.card title="Crash Rate for Driver-Assistance Vehicles (2025)" fill="false"}
+Next, we counted the Washington driver-assistance crashes from 2025 so that both rates cover the same year. Incident.Date is stored as text, so we used str_detect() to find the reports whose date contains "2025". The benefit of str_detect() is that it lets us pick out the year directly from the text, without converting the whole column into dates. We then divided those crashes by the number of registered EVs, because most driver-assistance crashes in our data involve Teslas, which are all EVs with driver-assistance technology.
+
+```{r}
+driver_assist_crashes_in_2025 <- dataset_1 |> filter(State == "WA", str_detect(Incident.Date, "2025")) |> nrow()
+driver_assist_crashes_in_2025
+
+evs_in_wa <- nrow(dataset_2)
+driver_assist_crash_rate_in_wa <- driver_assist_crashes_in_2025 / evs_in_wa * 10000
+round(driver_assist_crash_rate_in_wa, 2)
+```
+:::
+
+## Row
+
+::: {.card title="Building the Comparison Table" fill="false"}
+We put both rates into one small table so that ggplot can draw them side by side. We built the table from the rates calculated above instead of typing the numbers in, so the graph always matches our code. We also made it the graph interactive, so when users hover over the bar, they are able to see the exact amount, which is espescially useful for the Driver-Assistance Vehicles bar since it is too small to catch the exact amount by the eye. 
+
+```{r}
+rate_comparison <- data.frame(
+  vehicle_group = c("Driver-Assistance Vehicles", "All Vehicles"),
+  crash_rate = c(round(driver_assist_crash_rate_in_wa, 2), round(all_crash_rate, 2))
+)
+rate_comparison
+```
+:::
+
+## Row
+
+::: {.card title="Driver-Assistance Crash Rate vs. All Crash Rate in Washington" fill="false"}
+In 2025, Washington had about `r round(all_crash_rate, 1)` crashes per 10,000 registered vehicles overall, but only about `r round(driver_assist_crash_rate_in_wa, 1)` reported driver-assistance crashes per 10,000 EVs. At first glance, this suggests that driver-assistance vehicles crash far less, but we cannot conclude that. NHTSA only includes crashes that manufacturers report, while WSDOT counts all police-reported crashes, so our driver-assistance crash count is probably too small. We also divided by all EVs, even though not every EV has driver-assistance technology and crashes only count when it was engaged, so our vehicle count is probably too big. Both problems push the driver-assistance rate down, so our comparison likely underestimates it, and the gap does not prove that driver-assistance vehicles are safer.
+
+```{r}
+interactive_chart <- ggplot(data = rate_comparison) + geom_col(mapping = aes(x = vehicle_group, y = crash_rate, fill = vehicle_group)) + labs(title = "Driver Assist Crash Rates vs. All Crash Rates in WA (2025)", x = "Vehicle Group", y = "Crash Rate per 10,000 Vehicles", fill = "Vehicle Group")
+
+ggplotly(interactive_chart)
+```
+:::
+
+# Question 3
+
+## Row
+
+::: {.card title="Question 3" fill="false"}
+**What percentage of driver-assistance crashes are caused by manual errors and cannot be attributed to the driver-assistance technology?**
+:::
+
+## Row
+
+::: {.card title="Crashes by Engagement Status" fill="false"}
+Our question asks whether crashes can be blamed on the driver instead of the driver-assistance technology. The closest variable in our data is Engagement.Status, which shows whether the system was verified to be on during the crash or only alleged to be on. We first listed the values in this column to see which categories exist, then counted the Washington crashes in each category and used mutate() to turn the counts into percentages.
+
+```{r}
+dataset_1 |> filter(State == "WA") |> pull(Engagement.Status) |> unique()
+
+engagement_counts <- dataset_1 |> filter(State == "WA") |> group_by(Engagement.Status) |> summarize(crashes = n()) |> mutate(percent = crashes / sum(crashes) * 100)
+engagement_counts
+```
+:::
+
+## Row
+
+::: {.card title="Engagement Status by Make" fill="false"}
+We then broke engagement status down by manufacturer to see whether the share of verified crashes is the same across brands. We used a stacked proportional bar chart, where each bar adds up to 100%, because the makes have very different numbers of crashes, and proportions let us compare them fairly.
+
+```{r}
+# this shows what engagement status there are in the data table
+dataset_1 |> filter(State == "WA") |> pull(Engagement.Status) |> unique()
+
+# this shows the amount of total crashes with each engagement status 
+engagement_counts <- dataset_1 |> filter(State == "WA") |> group_by(Engagement.Status) |> summarize(crashes = n())
+
+# this adds a percent column for amount of total crashes with each engagement status
+engagement_counts <- dataset_1 |> filter(State == "WA") |> group_by(Engagement.Status) |> summarize(crashes = n()) |> mutate(percent = crashes / sum(crashes) * 100)
+
+engagement_counts
+
+ggplot(engagement_counts, aes(x = "", y = percent, fill = Engagement.Status)) +
+  geom_col(width = 1) +
+  coord_polar("y") +
+  labs(
+    title = "Verified vs. Alleged Autonomous Vehicle Crashes",
+    fill = "Engagement Status"
+  ) +
+  theme_void()
+
+```
+:::
+
+## Row
+
+::: {.card title="What the Data Shows" fill="false"}
+In 75 of the 78 Washington reports (96.2%), the driver-assistance system was verified to be engaged, and in the other 3 (3.8%), it was only alleged to be engaged. This means the system was on in almost every crash, but it does not mean the system caused them. Level 2 systems still require the driver to watch the road and be ready to take over, and our data does not record whether the driver was paying attention. Because of this, our data cannot measure the percentage of crashes caused by manual errors. What it does show is that blaming the technology based on engagement alone would be misleading, which connects to our group's argument about blame and misuse.
+:::
+
+## Row
+
+::: {.card title="Coding Notes" fill="false"}
+**str_detect()** (stringr): We used str_detect() in Question 2 to find NHTSA reports from 2025, because Incident.Date is stored as text and we needed to search inside it for the year. We learned it from the stringr documentation and the R for Data Science chapter on strings.
+
+**Inline R code:** We used inline R code in the Data Context card and in Question 2 so that numbers in our writing are calculated directly from our data instead of typed in by hand. We learned it from the Quarto documentation.
+
+**Code inside cards and fill="false":** We placed each code chunk inside the same card as its explanation, so readers see why we did each step right above the code, and we used fill="false" so each card only takes up as much space as its content. We learned both from the Quarto dashboard documentation.
+:::
+
+<!-- -------------------------------------------------------------------------------------------------------------- -->
+
+# Conclusion
+
+## Row
+
+::: {.card title="Key Takeaways"}
+The data illustrates that throughout the crashes in Seattle, only fraction of them are caused by autonomous vehicles. We see that in the second visual, there are only a crash rate of 0.77 of autonomous vehicles compared to all vehicles. However, we believe it is also important to understand the shortcomings off autonomous vehicles. In our third visual, we see that majority of the crashes involved some sort of system engagement. This means that despite the software being on, crashes still happened. The autonomous vehicles crashes can not only attributed to mechanical error because in most situations the autonomy was confirmed. Lastly, we found it important to realize how to minimize risk while driving in Seattle, and one way to do this is through avoiding driving autonomous GMC cars. According to the data, the GMC autonomous vehicles are more likely to crash than any other autonomous vehicles. The data communicates that it is safer to drive autonomous vehicles, however, it is also important to realize its shortcomings, the best vehicle to drive, and the risk involved with driving them.
+:::
+
+::: {.card title="Limitations and Future Directions"}
+We believe that our data exploration is underestimating how often cars with driver-assist crash in Washington State. In the data, the NHTSA only included crashes that car companies themselves reported, so they likely missed a lot of other crashes that would’ve otherwise affected the data, thus resulting in a crash count that is too small. Our group divided the number of Washington driver-assist crashes by all EVs registered in Washington. The only problem however is that not every EV comes with driver's assistance. Since we divided by so many cars, it shrunk the rate. Both of these data points make the rate smaller than what it really is. We assume this has something to do with how the data was collected. Something we would like to explore as a future direction for better answering our big picture question is who caused the crash, since it could answer question 3 of our document better and also not automatically assume that cars that had driver-assist enabled are at fault or most likely to be. 
+:::
+<!-- -------------------------------------------------------------------------------------------------------------- -->
+
+# Group Information
+
+## Row
+
+::: {.card title="About Our Group" fill="false"}
+Our group examines crashes involving Level 2 driver-assistance technology in Washington State. We compare crash rates across manufacturers, compare driver-assistance crashes with crashes of all vehicles, and look at whether the systems were engaged when the crashes happened. Our lab section is AE with Hy Ngo.
+:::
+
+## Row
+
+::: {.card title="David Sanidad" fill="false"}
+**David Sanidad** (Informatics, The Information School, University of Washington; [davids84\@uw.edu](mailto:davids84@uw.edu)). David is interested in cars, action movies and technology. They are interested in data because of the biases within it and aspire to help lower those biases.
+:::
+
+::: {.card title="Samuel Abothu" fill="false"}
+**Samuel Abothu** (Informatics, The Information School, University of Washington; [saboth\@uw.edu](mailto:saboth@uw.edu)) is interested in self-driving cars as an automotive and technology enthusiast. In Informatics, they are interested in making products that are inclusive and easy to use for any user group, regardless of who they are.
+:::
+
+::: {.card title="Edward Lucero" fill="false"}
+**Edward Lucero** (Informatics, The Information School, University of Washington; [elucero1\@uw.edu](mailto:elucero1@uw.edu)) is fascinated by self-driving cars because he is an enthusiast of technological advancements, and he wants to learn more about the engineering and software development it takes to build them. He is interested in Informatics because he wants to draw from his Hispanic heritage to make technology and information accessible to Spanish speakers in minority and underprivileged communities.
+:::
